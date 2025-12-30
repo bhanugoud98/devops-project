@@ -10,6 +10,36 @@ const MONGO_URI = process.env.MONGO_URI || 'mongodb://localhost:27017/devopsdb';
 app.use(cors());
 app.use(express.json());
 
+// Prometheus Metrics
+const client = require('prom-client');
+const collectDefaultMetrics = client.collectDefaultMetrics;
+collectDefaultMetrics();
+
+const reqResTime = new client.Histogram({
+  name: 'http_express_req_res_time',
+  help: 'This tells how much time is taken by req and res',
+  labelNames: ['method', 'route', 'status_code'],
+  buckets: [1, 50, 100, 200, 400, 500, 800, 1000, 2000],
+});
+
+app.use((req, res, next) => {
+  const start = Date.now();
+  res.on('finish', () => {
+    const duration = Date.now() - start;
+    reqResTime
+      .labels(req.method, req.route ? req.route.path : req.path, res.statusCode)
+      .observe(duration);
+  });
+  next();
+});
+
+app.get('/metrics', async (req, res) => {
+  res.setHeader('Content-Type', client.register.contentType);
+  const metrics = await client.register.metrics();
+  res.send(metrics);
+});
+
+
 // Database Connection
 mongoose.connect(MONGO_URI)
   .then(() => console.log('MongoDB Connected'))
